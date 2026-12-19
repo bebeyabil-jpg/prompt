@@ -1,0 +1,1471 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Backend Architecture Map — Prototype</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            canvas: '#090d16',
+            surface: '#0f1623',
+            elevated: '#151e2e',
+            borderline: '#1f2b40',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Subtle technical blueprint grid background */
+    .bg-tech-grid {
+      background-color: #090d16;
+      background-image:
+        linear-gradient(to right, rgba(31, 43, 64, 0.35) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(31, 43, 64, 0.35) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+
+    /* Smooth custom scrollbars for dark UI */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #090d16;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #24324a;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #334666;
+    }
+
+    /* Node transition & circuit-trace glow states */
+    .node-chip {
+      transition: all 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .node-dimmed {
+      opacity: 0.22;
+      filter: grayscale(0.45);
+    }
+    .node-selected {
+      box-shadow: 0 0 0 1.5px #e2e8f0, 0 0 18px rgba(226, 232, 240, 0.22);
+      transform: translateY(-1px);
+      z-index: 10;
+    }
+    .node-upstream {
+      box-shadow: 0 0 0 1.5px #38bdf8, 0 0 14px rgba(56, 189, 248, 0.28);
+      border-color: #38bdf8 !important;
+      background-color: rgba(14, 165, 233, 0.14) !important;
+    }
+    .node-downstream {
+      box-shadow: 0 0 0 1.5px #fb923c, 0 0 14px rgba(251, 146, 60, 0.28);
+      border-color: #fb923c !important;
+      background-color: rgba(249, 115, 22, 0.14) !important;
+    }
+
+    /* Animated flow dash for highlighted SVG edges */
+    @keyframes flowDash {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+    .edge-animated {
+      stroke-dasharray: 6 6;
+      animation: flowDash 0.85s linear infinite;
+    }
+
+    /* Toast fade animation */
+    @keyframes slideUpFade {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .toast-enter {
+      animation: slideUpFade 200ms ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-tech-grid text-slate-100 font-sans antialiased min-h-screen flex flex-col selection:bg-sky-500/30 selection:text-sky-200">
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 border-b border-borderline bg-canvas/90 backdrop-blur-md">
+    <div class="max-w-[1680px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand / Title -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-lg bg-elevated border border-borderline flex items-center justify-center shrink-0 shadow-inner">
+          <svg class="w-5 h-5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="3" width="6" height="6" rx="1.5" />
+            <rect x="15" y="3" width="6" height="6" rx="1.5" />
+            <rect x="9" y="15" width="6" height="6" rx="1.5" />
+            <path d="M9 6h6M6 9v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9M12 13v2" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight text-slate-100 truncate">
+            Backend Architecture Map <span class="text-slate-500 font-normal">— Prototype</span>
+          </h1>
+          <p class="text-[11px] font-mono text-slate-400 truncate">
+            Kernel-Map inspired interactive topology • <span id="stats-label">22 nodes • 26 edges</span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Search + View Toggle -->
+      <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-end">
+        <!-- Search Input -->
+        <div class="relative flex-1 sm:flex-initial sm:w-72">
+          <svg class="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" stroke-linecap="round" />
+          </svg>
+          <input
+            id="search-input"
+            type="text"
+            placeholder="Filter by name, file, route..."
+            class="w-full pl-9 pr-8 py-1.5 rounded-lg bg-surface border border-borderline text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500/70 focus:ring-1 focus:ring-sky-500/40 font-mono"
+          />
+          <button
+            id="clear-search-btn"
+            class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 p-0.5 rounded"
+            title="Clear search"
+          >
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 6 6 18M6 6l12 12" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- View Switcher -->
+        <div class="inline-flex p-0.5 rounded-lg bg-surface border border-borderline shrink-0">
+          <button
+            id="btn-view-matrix"
+            class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 bg-elevated text-slate-100 border border-slate-700/70 shadow-sm"
+          >
+            <svg class="w-3.5 h-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7" rx="1" />
+              <rect x="14" y="3" width="7" height="7" rx="1" />
+              <rect x="3" y="14" width="7" height="7" rx="1" />
+              <rect x="14" y="14" width="7" height="7" rx="1" />
+            </svg>
+            <span>Layer × Domain Matrix</span>
+          </button>
+          <button
+            id="btn-view-graph"
+            class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent"
+          >
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="5" cy="12" r="2.5" />
+              <circle cx="19" cy="6" r="2.5" />
+              <circle cx="19" cy="18" r="2.5" />
+              <path d="M7.5 11.2 16.5 6.8M7.5 12.8l9 4.4" stroke-linecap="round" />
+            </svg>
+            <span>Call Graph Explorer</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Legend Bar -->
+    <div class="border-t border-borderline/70 bg-surface/60">
+      <div class="max-w-[1680px] mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span class="text-slate-500 uppercase tracking-wider font-semibold text-[10px]">Trace:</span>
+          <span class="inline-flex items-center gap-1.5 text-slate-300">
+            <span class="w-2.5 h-2.5 rounded-sm bg-sky-500/30 border border-sky-400"></span>
+            Upstream Callers
+          </span>
+          <span class="inline-flex items-center gap-1.5 text-slate-300">
+            <span class="w-2.5 h-2.5 rounded-sm bg-slate-200/20 border border-slate-200"></span>
+            Selected Node
+          </span>
+          <span class="inline-flex items-center gap-1.5 text-slate-300">
+            <span class="w-2.5 h-2.5 rounded-sm bg-orange-500/30 border border-orange-400"></span>
+            Downstream Callees
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-clear-selection"
+            class="hidden px-2 py-0.5 rounded bg-elevated border border-borderline text-slate-300 hover:text-white hover:border-slate-500 transition-colors font-mono"
+          >
+            Clear Trace (Esc)
+          </button>
+          <span class="text-slate-500 hidden sm:inline">Hover to preview flow • Click to inspect node</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex relative max-w-[1680px] w-full mx-auto">
+    <!-- Primary Canvas Area -->
+    <main class="flex-1 min-w-0 p-4 sm:p-6 overflow-x-auto">
+      <!-- Matrix View Container -->
+      <section id="matrix-view" class="w-full"></section>
+
+      <!-- Call Graph Explorer Container -->
+      <section id="graph-view" class="hidden w-full">
+        <div class="rounded-xl border border-borderline bg-surface/85 overflow-hidden shadow-xl">
+          <div class="px-4 py-2.5 border-b border-borderline bg-elevated/70 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-xs text-slate-300">
+              <span class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span>
+              <span class="font-medium">Left-to-Right Layer Call Graph</span>
+              <span class="text-slate-500 font-mono text-[11px]">(curved Bezier edges from manifest)</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer select-none">
+                <input id="toggle-all-edges" type="checkbox" checked class="rounded bg-canvas border-borderline text-sky-500 focus:ring-0" />
+                Show unrelated edges
+              </label>
+            </div>
+          </div>
+          <div id="graph-svg-wrapper" class="w-full overflow-auto bg-canvas/70"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Right Inspector Side Panel -->
+    <aside
+      id="inspector-panel"
+      class="hidden w-full sm:w-96 lg:w-[410px] shrink-0 border-l border-borderline bg-surface/95 backdrop-blur-md fixed sm:sticky top-0 sm:top-[105px] right-0 h-screen sm:h-[calc(100vh-105px)] z-40 sm:z-20 overflow-y-auto shadow-2xl sm:shadow-none flex flex-col"
+    >
+      <!-- Inspector Header -->
+      <div class="p-4 border-b border-borderline bg-elevated/60 flex items-start justify-between gap-3 sticky top-0 z-10 backdrop-blur-md">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 mb-1.5 flex-wrap">
+            <span id="insp-domain-badge" class="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border"></span>
+            <span id="insp-kind-badge" class="px-2 py-0.5 rounded text-[10px] font-mono bg-canvas border border-borderline text-slate-300"></span>
+          </div>
+          <h2 id="insp-label" class="font-mono text-sm font-semibold text-white break-all"></h2>
+          <p id="insp-id" class="font-mono text-[11px] text-slate-500 mt-0.5 break-all"></p>
+        </div>
+        <button
+          id="btn-close-inspector"
+          class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-canvas border border-transparent hover:border-borderline transition-colors shrink-0"
+          title="Close inspector"
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 6 6 18M6 6l12 12" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Inspector Body -->
+      <div class="p-4 space-y-5 flex-1">
+        <!-- Description -->
+        <div>
+          <h3 class="text-[10px] uppercase tracking-wider font-semibold text-slate-500 mb-1.5">Responsibility</h3>
+          <p id="insp-description" class="text-xs leading-relaxed text-slate-300"></p>
+        </div>
+
+        <!-- Layer & Source Location -->
+        <div class="grid grid-cols-1 gap-2.5">
+          <div class="p-3 rounded-lg bg-canvas/70 border border-borderline">
+            <div class="text-[10px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Architectural Layer</div>
+            <div id="insp-layer" class="text-xs font-medium text-slate-200"></div>
+          </div>
+          <div class="p-3 rounded-lg bg-canvas/70 border border-borderline">
+            <div class="text-[10px] uppercase tracking-wider font-semibold text-slate-500 mb-1">Source Location</div>
+            <div class="flex items-center justify-between gap-2">
+              <code id="insp-filepath" class="text-xs font-mono text-sky-300 break-all"></code>
+              <button
+                id="btn-copy-path"
+                class="px-2 py-1 rounded bg-elevated hover:bg-slate-700/70 border border-borderline text-[10px] text-slate-300 shrink-0 transition-colors"
+                title="Copy file path"
+              >
+                Copy
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mock GitHub Link -->
+        <div>
+          <a
+            id="insp-github-link"
+            href="#source-preview"
+            class="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-elevated hover:bg-slate-700/70 border border-borderline hover:border-slate-500 text-xs font-medium text-slate-100 transition-colors"
+          >
+            <svg class="w-4 h-4 text-slate-300" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+            </svg>
+            <span>View Source on GitHub</span>
+            <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M7 17 17 7M7 7h10v10" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+        </div>
+
+        <!-- Upstream Callers -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-[10px] uppercase tracking-wider font-semibold text-sky-400 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+              Called By (Upstream)
+            </h3>
+            <span id="insp-upstream-count" class="text-[10px] font-mono text-slate-500">0</span>
+          </div>
+          <div id="insp-upstream-list" class="space-y-1.5"></div>
+        </div>
+
+        <!-- Downstream Callees -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-[10px] uppercase tracking-wider font-semibold text-orange-400 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-orange-400"></span>
+              Calls (Downstream)
+            </h3>
+            <span id="insp-downstream-count" class="text-[10px] font-mono text-slate-500">0</span>
+          </div>
+          <div id="insp-downstream-list" class="space-y-1.5"></div>
+        </div>
+
+        <!-- Toggleable Sample Code Snippet -->
+        <div class="border border-borderline rounded-lg overflow-hidden bg-canvas/80">
+          <button
+            id="btn-toggle-snippet"
+            class="w-full px-3 py-2 flex items-center justify-between text-xs font-medium text-slate-300 hover:bg-elevated/60 transition-colors"
+          >
+            <span class="flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              Sample Code Snippet
+            </span>
+            <svg id="snippet-chevron" class="w-3.5 h-3.5 text-slate-400 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <div id="snippet-container" class="hidden border-t border-borderline">
+            <pre class="p-3 text-[11px] leading-relaxed font-mono text-slate-300 overflow-x-auto"><code id="insp-snippet"></code></pre>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Footer Toolbar -->
+  <footer class="border-t border-borderline bg-canvas/95 mt-auto">
+    <div class="max-w-[1680px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="text-xs text-slate-500 font-mono">
+        Normalized manifest schema: <span class="text-slate-400">{ layers, domains, nodes, edges }</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button
+          id="btn-open-manifest"
+          class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-elevated hover:bg-slate-700/70 border border-borderline hover:border-sky-500/60 text-xs font-medium text-slate-100 transition-colors shadow-sm"
+        >
+          <svg class="w-3.5 h-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+            <path d="M14 2v6h6M8 13h8M8 17h5" stroke-linecap="round" />
+          </svg>
+          <span>Edit / Inspect JSON Manifest</span>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- JSON Manifest Modal -->
+  <div id="manifest-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+    <div class="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-xl border border-borderline bg-surface shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-borderline bg-elevated flex items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-white">Architecture JSON Manifest</h2>
+          <p class="text-[11px] text-slate-400 font-mono">Edit live and click Apply to re-render both Matrix &amp; Call Graph views.</p>
+        </div>
+        <button id="btn-close-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-canvas transition-colors">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 6 6 18M6 6l12 12" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-4 flex-1 flex flex-col min-h-0 gap-2">
+        <div id="manifest-error" class="hidden px-3 py-2 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-mono"></div>
+        <textarea
+          id="manifest-textarea"
+          spellcheck="false"
+          class="flex-1 w-full min-h-[340px] p-3.5 rounded-lg bg-canvas border border-borderline font-mono text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-sky-500/70 resize-none"
+        ></textarea>
+      </div>
+
+      <div class="px-5 py-3 border-t border-borderline bg-elevated/70 flex flex-wrap items-center justify-between gap-2">
+        <button
+          id="btn-reset-manifest"
+          class="px-3 py-1.5 rounded-lg border border-borderline text-xs text-slate-300 hover:text-white hover:bg-canvas transition-colors"
+        >
+          Reset Default Sample
+        </button>
+        <div class="flex items-center gap-2">
+          <button
+            id="btn-cancel-manifest"
+            class="px-3.5 py-1.5 rounded-lg border border-borderline text-xs text-slate-300 hover:text-white hover:bg-canvas transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            id="btn-apply-manifest"
+            class="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors shadow"
+          >
+            Apply &amp; Re-render
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast-container" class="fixed bottom-16 right-5 z-50 pointer-events-none flex flex-col gap-2"></div>
+
+  <script>
+    // -------------------------------------------------------------------------
+    // Default Normalized Backend Architecture Manifest (22 nodes, 26 edges)
+    // -------------------------------------------------------------------------
+    const DEFAULT_MANIFEST = {
+      layers: [
+        { id: "transport", name: "Transport / API", subtitle: "HTTP / gRPC" },
+        { id: "application", name: "Application / Services", subtitle: "Use-cases & orchestration" },
+        { id: "domain", name: "Domain / Models", subtitle: "Entities & invariants" },
+        { id: "persistence", name: "Persistence / Repos", subtitle: "PostgreSQL & Redis" },
+        { id: "external", name: "External Integrations", subtitle: "3rd-party SDKs & queues" }
+      ],
+      domains: [
+        { id: "auth", name: "Auth", accent: "sky" },
+        { id: "billing", name: "Billing", accent: "emerald" },
+        { id: "orders", name: "Orders", accent: "violet" },
+        { id: "notifications", name: "Notifications", accent: "amber" }
+      ],
+      nodes: [
+        // --- TRANSPORT / API LAYER ---
+        {
+          id: "auth.route.login",
+          label: "POST /auth/login",
+          domain: "auth",
+          layer: "transport",
+          kind: "route",
+          file: "src/auth/routes.py",
+          line: 24,
+          description: "Authenticates credentials, enforces rate limits, and returns a signed JWT access/refresh pair.",
+          snippet: "@router.post('/auth/login')\nasync def login(payload: LoginRequest, svc: AuthService = Depends()):\n    return await svc.authenticate_user(payload.email, payload.password)"
+        },
+        {
+          id: "billing.route.create_invoice",
+          label: "POST /invoices",
+          domain: "billing",
+          layer: "transport",
+          kind: "route",
+          file: "src/billing/routes.py",
+          line: 51,
+          description: "Creates a draft or finalized invoice for an order and initiates payment capture.",
+          snippet: "@router.post('/invoices', status_code=201)\nasync def create_invoice(req: CreateInvoiceDTO, claims=Depends(verify_jwt)):\n    return await billing_service.create_invoice(req, actor_id=claims.sub)"
+        },
+        {
+          id: "orders.route.checkout",
+          label: "POST /orders/checkout",
+          domain: "orders",
+          layer: "transport",
+          kind: "route",
+          file: "src/orders/routes.py",
+          line: 38,
+          description: "Accepts cart checkout payloads, verifies auth token, and delegates transactional order creation.",
+          snippet: "@router.post('/orders/checkout')\nasync def checkout(cart: CheckoutDTO, claims=Depends(verify_jwt)):\n    return await order_service.place_order(claims.sub, cart)"
+        },
+        {
+          id: "notif.route.webhook",
+          label: "gRPC NotifyService.Send",
+          domain: "notifications",
+          layer: "transport",
+          kind: "route",
+          file: "src/notifications/grpc_server.py",
+          line: 19,
+          description: "Internal gRPC endpoint used by async workers to trigger email or SMS delivery.",
+          snippet: "class NotifyServicer(notify_pb2_grpc.NotifyServiceServicer):\n    async def Send(self, request, context):\n        return await notifier.dispatch(request.template, request.recipient)"
+        },
+
+        // --- APPLICATION / SERVICES LAYER ---
+        {
+          id: "auth.svc.authenticate",
+          label: "auth.authenticate_user",
+          domain: "auth",
+          layer: "application",
+          kind: "service",
+          file: "src/auth/service.py",
+          line: 42,
+          description: "Verifies password hash, checks account lockout status, and stores session token in Redis.",
+          snippet: "async def authenticate_user(self, email: str, password: str):\n    user = await self.user_repo.get_by_email(email)\n    if not user or not user.verify_password(password):\n        raise InvalidCredentialsError()\n    return await self.session_repo.issue(user.id)"
+        },
+        {
+          id: "auth.svc.verify_jwt",
+          label: "auth.verify_jwt",
+          domain: "auth",
+          layer: "application",
+          kind: "service",
+          file: "src/auth/service.py",
+          line: 88,
+          description: "Shared middleware/service validating JWT signature, expiration, and revoked session cache.",
+          snippet: "async def verify_jwt(token: str) -> Claims:\n    claims = decode_token(token)\n    if await self.session_repo.is_revoked(claims.jti):\n        raise UnauthorizedError('Session revoked')\n    return claims"
+        },
+        {
+          id: "billing.svc.create_invoice",
+          label: "billing.create_invoice",
+          domain: "billing",
+          layer: "application",
+          kind: "service",
+          file: "src/billing/service.py",
+          line: 42,
+          description: "Calculates tax/totals via Invoice model, persists record, charges Stripe, and emits receipt email.",
+          snippet: "async def create_invoice(self, req: CreateInvoiceDTO):\n    invoice = Invoice.from_order(req.order_id, req.items)\n    await self.invoice_repo.insert(invoice)\n    await self.stripe.charge(invoice.total_cents, req.customer_id)\n    await self.notifier.dispatch('invoice_paid', req.email)"
+        },
+        {
+          id: "orders.svc.place_order",
+          label: "orders.place_order",
+          domain: "orders",
+          layer: "application",
+          kind: "service",
+          file: "src/orders/service.py",
+          line: 63,
+          description: "Reserves inventory, persists the Order aggregate, and invokes Billing to generate the invoice.",
+          snippet: "async def place_order(self, user_id: str, cart: CheckoutDTO):\n    order = Order.create(user_id, cart.line_items)\n    await self.order_repo.save(order)\n    await self.billing.create_invoice(order.to_invoice_dto())\n    return order"
+        },
+        {
+          id: "notif.svc.dispatch",
+          label: "notifier.dispatch",
+          domain: "notifications",
+          layer: "application",
+          kind: "service",
+          file: "src/notifications/service.py",
+          line: 27,
+          description: "Renders templated message, records delivery log, and sends via SendGrid or Kafka retry topic.",
+          snippet: "async def dispatch(self, template: str, recipient: str, data: dict):\n    msg = NotificationMessage.render(template, recipient, data)\n    await self.delivery_repo.log_pending(msg)\n    await self.sendgrid.send_email(msg)"
+        },
+
+        // --- DOMAIN / MODELS LAYER ---
+        {
+          id: "auth.model.user",
+          label: "UserSession",
+          domain: "auth",
+          layer: "domain",
+          kind: "model",
+          file: "src/auth/models.py",
+          line: 14,
+          description: "Core identity entity encapsulating Argon2 password verification and RBAC scope checks.",
+          snippet: "class UserSession(BaseModel):\n    user_id: UUID\n    roles: list[str]\n    def verify_password(self, raw: str) -> bool:\n        return argon2.verify(raw, self.password_hash)"
+        },
+        {
+          id: "billing.model.invoice",
+          label: "Invoice",
+          domain: "billing",
+          layer: "domain",
+          kind: "model",
+          file: "src/billing/models.py",
+          line: 31,
+          description: "Domain aggregate computing subtotal, VAT/tax rules, currency rounding, and state transitions.",
+          snippet: "class Invoice(AggregateRoot):\n    def total_cents(self) -> int:\n        return sum(i.unit_cents * i.qty for i in self.lines) + self.tax_cents"
+        },
+        {
+          id: "orders.model.order",
+          label: "Order",
+          domain: "orders",
+          layer: "domain",
+          kind: "model",
+          file: "src/orders/models.py",
+          line: 22,
+          description: "Order aggregate enforcing valid line items, quantity limits, and idempotency keys.",
+          snippet: "class Order(AggregateRoot):\n    status: Literal['PENDING', 'PAID', 'CANCELLED']\n    def to_invoice_dto(self) -> CreateInvoiceDTO:\n        return CreateInvoiceDTO(order_id=self.id, items=self.lines)"
+        },
+        {
+          id: "notif.model.message",
+          label: "NotificationMessage",
+          domain: "notifications",
+          layer: "domain",
+          kind: "model",
+          file: "src/notifications/models.py",
+          line: 12,
+          description: "Value object validating recipient addresses and compiling Jinja2 email templates.",
+          snippet: "class NotificationMessage(BaseModel):\n    recipient: EmailStr\n    subject: str\n    html_body: str"
+        },
+
+        // --- PERSISTENCE / REPOSITORIES LAYER ---
+        {
+          id: "auth.repo.user",
+          label: "UserRepo.get_by_email",
+          domain: "auth",
+          layer: "persistence",
+          kind: "repo",
+          file: "src/auth/repository.py",
+          line: 19,
+          description: "PostgreSQL query adapter fetching user accounts and password hashes by normalized email.",
+          snippet: "async def get_by_email(self, email: str) -> UserSession | None:\n    row = await self.db.fetchrow('SELECT * FROM users WHERE email = $1', email)\n    return UserSession(**row) if row else None"
+        },
+        {
+          id: "auth.repo.session",
+          label: "SessionRepo (Redis)",
+          domain: "auth",
+          layer: "persistence",
+          kind: "repo",
+          file: "src/auth/session_repo.py",
+          line: 33,
+          description: "Redis-backed session store for refresh token rotation and instant JWT revocation lookups.",
+          snippet: "async def is_revoked(self, jti: str) -> bool:\n    return await self.redis.exists(f'revoked:{jti}') == 1"
+        },
+        {
+          id: "billing.repo.invoice",
+          label: "InvoiceRepo.insert",
+          domain: "billing",
+          layer: "persistence",
+          kind: "repo",
+          file: "src/billing/repository.py",
+          line: 45,
+          description: "Transactional PostgreSQL repository persisting invoices and line items.",
+          snippet: "async def insert(self, invoice: Invoice) -> None:\n    await self.db.execute(\n        'INSERT INTO invoices (id, order_id, total_cents) VALUES ($1, $2, $3)',\n        invoice.id, invoice.order_id, invoice.total_cents\n    )"
+        },
+        {
+          id: "orders.repo.order",
+          label: "OrderRepo.save",
+          domain: "orders",
+          layer: "persistence",
+          kind: "repo",
+          file: "src/orders/repository.py",
+          line: 52,
+          description: "Upserts orders in PostgreSQL with optimistic locking on the version column.",
+          snippet: "async def save(self, order: Order) -> None:\n    await self.db.execute('INSERT INTO orders ... ON CONFLICT (id) DO UPDATE ...')"
+        },
+        {
+          id: "notif.repo.delivery",
+          label: "DeliveryLogRepo.log",
+          domain: "notifications",
+          layer: "persistence",
+          kind: "repo",
+          file: "src/notifications/repository.py",
+          line: 21,
+          description: "Writes outbound notification audit records and delivery status to PostgreSQL.",
+          snippet: "async def log_pending(self, msg: NotificationMessage):\n    await self.db.execute('INSERT INTO notification_logs (...) VALUES (...)')"
+        },
+
+        // --- EXTERNAL INTEGRATIONS LAYER ---
+        {
+          id: "auth.ext.oauth",
+          label: "OAuth2 / JWKS Provider",
+          domain: "auth",
+          layer: "external",
+          kind: "external",
+          file: "src/integrations/jwks_client.py",
+          line: 16,
+          description: "Fetches rotating RSA public keys from the external identity provider (Auth0 / Okta).",
+          snippet: "async def get_signing_key(self, kid: str) -> str:\n    jwks = await self.http.get(f'{self.issuer}/.well-known/jwks.json')\n    return match_kid(jwks, kid)"
+        },
+        {
+          id: "billing.ext.stripe",
+          label: "StripeClient.charge",
+          domain: "billing",
+          layer: "external",
+          kind: "external",
+          file: "src/integrations/stripe_client.py",
+          line: 40,
+          description: "Idempotent Stripe PaymentIntent client handling retries and card decline mapping.",
+          snippet: "async def charge(self, amount_cents: int, customer_id: str):\n    return stripe.PaymentIntent.create(\n        amount=amount_cents, currency='usd', customer=customer_id, confirm=True\n    )"
+        },
+        {
+          id: "orders.ext.kafka",
+          label: "KafkaProducer.order_events",
+          domain: "orders",
+          layer: "external",
+          kind: "external",
+          file: "src/integrations/kafka_producer.py",
+          line: 29,
+          description: "Publishes OrderPlaced events to Kafka for warehouse fulfillment and analytics pipelines.",
+          snippet: "async def publish_order_placed(self, order_id: str):\n    await self.producer.send_and_wait('orders.placed', value=order_id.encode())"
+        },
+        {
+          id: "notif.ext.sendgrid",
+          label: "SendGridClient.send",
+          domain: "notifications",
+          layer: "external",
+          kind: "external",
+          file: "src/integrations/sendgrid_client.py",
+          line: 31,
+          description: "HTTP client dispatching transactional emails via SendGrid v3 API.",
+          snippet: "async def send_email(self, msg: NotificationMessage):\n    return await self.http.post('https://api.sendgrid.com/v3/mail/send', json=msg.to_sg())"
+        }
+      ],
+      edges: [
+        // Transport -> Application
+        { from: "auth.route.login", to: "auth.svc.authenticate", kind: "calls" },
+        { from: "billing.route.create_invoice", to: "auth.svc.verify_jwt", kind: "guards" },
+        { from: "billing.route.create_invoice", to: "billing.svc.create_invoice", kind: "calls" },
+        { from: "orders.route.checkout", to: "auth.svc.verify_jwt", kind: "guards" },
+        { from: "orders.route.checkout", to: "orders.svc.place_order", kind: "calls" },
+        { from: "notif.route.webhook", to: "notif.svc.dispatch", kind: "calls" },
+
+        // Cross-domain Application orchestration
+        { from: "orders.svc.place_order", to: "billing.svc.create_invoice", kind: "calls" },
+        { from: "billing.svc.create_invoice", to: "notif.svc.dispatch", kind: "calls" },
+
+        // Application -> Domain Models
+        { from: "auth.svc.authenticate", to: "auth.model.user", kind: "uses" },
+        { from: "billing.svc.create_invoice", to: "billing.model.invoice", kind: "uses" },
+        { from: "orders.svc.place_order", to: "orders.model.order", kind: "uses" },
+        { from: "notif.svc.dispatch", to: "notif.model.message", kind: "uses" },
+
+        // Application -> Persistence
+        { from: "auth.svc.authenticate", to: "auth.repo.user", kind: "calls" },
+        { from: "auth.svc.authenticate", to: "auth.repo.session", kind: "calls" },
+        { from: "auth.svc.verify_jwt", to: "auth.repo.session", kind: "calls" },
+        { from: "billing.svc.create_invoice", to: "billing.repo.invoice", kind: "calls" },
+        { from: "orders.svc.place_order", to: "orders.repo.order", kind: "calls" },
+        { from: "notif.svc.dispatch", to: "notif.repo.delivery", kind: "calls" },
+
+        // Domain / Persistence / Application -> External
+        { from: "auth.svc.verify_jwt", to: "auth.ext.oauth", kind: "calls" },
+        { from: "billing.svc.create_invoice", to: "billing.ext.stripe", kind: "calls" },
+        { from: "orders.svc.place_order", to: "orders.ext.kafka", kind: "emits" },
+        { from: "notif.svc.dispatch", to: "notif.ext.sendgrid", kind: "calls" },
+
+        // Subtle repo -> external / model links for richer call graph
+        { from: "orders.model.order", to: "billing.model.invoice", kind: "maps" },
+        { from: "billing.repo.invoice", to: "billing.model.invoice", kind: "hydrates" },
+        { from: "auth.repo.user", to: "auth.model.user", kind: "hydrates" },
+        { from: "orders.repo.order", to: "orders.model.order", kind: "hydrates" }
+      ]
+    };
+
+    // -------------------------------------------------------------------------
+    // Color & Icon Helpers
+    // -------------------------------------------------------------------------
+    const ACCENT_STYLES = {
+      sky: {
+        headerBg: "bg-sky-500/10 border-sky-500/30 text-sky-300",
+        dot: "bg-sky-400",
+        chipBorder: "border-sky-500/30 hover:border-sky-400/70",
+        chipBg: "bg-sky-500/[0.06]",
+        svgStroke: "#38bdf8"
+      },
+      emerald: {
+        headerBg: "bg-emerald-500/10 border-emerald-500/30 text-emerald-300",
+        dot: "bg-emerald-400",
+        chipBorder: "border-emerald-500/30 hover:border-emerald-400/70",
+        chipBg: "bg-emerald-500/[0.06]",
+        svgStroke: "#34d399"
+      },
+      violet: {
+        headerBg: "bg-violet-500/10 border-violet-500/30 text-violet-300",
+        dot: "bg-violet-400",
+        chipBorder: "border-violet-500/30 hover:border-violet-400/70",
+        chipBg: "bg-violet-500/[0.06]",
+        svgStroke: "#a78bfa"
+      },
+      amber: {
+        headerBg: "bg-amber-500/10 border-amber-500/30 text-amber-300",
+        dot: "bg-amber-400",
+        chipBorder: "border-amber-500/30 hover:border-amber-400/70",
+        chipBg: "bg-amber-500/[0.06]",
+        svgStroke: "#fbbf24"
+      },
+      slate: {
+        headerBg: "bg-slate-500/10 border-slate-500/30 text-slate-300",
+        dot: "bg-slate-400",
+        chipBorder: "border-slate-500/30 hover:border-slate-400/70",
+        chipBg: "bg-slate-500/[0.06]",
+        svgStroke: "#94a3b8"
+      }
+    };
+
+    const KIND_META = {
+      route: {
+        label: "ROUTE",
+        icon: `<svg class="w-3 h-3 text-cyan-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-4-4 4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+      },
+      service: {
+        label: "SVC",
+        icon: `<svg class="w-3 h-3 text-indigo-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3" stroke-linecap="round"/></svg>`
+      },
+      model: {
+        label: "MODEL",
+        icon: `<svg class="w-3 h-3 text-fuchsia-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/></svg>`
+      },
+      repo: {
+        label: "REPO",
+        icon: `<svg class="w-3 h-3 text-teal-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>`
+      },
+      external: {
+        label: "EXT",
+        icon: `<svg class="w-3 h-3 text-amber-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10Z"/></svg>`
+      }
+    };
+
+    // -------------------------------------------------------------------------
+    // App State
+    // -------------------------------------------------------------------------
+    let manifest = structuredClone(DEFAULT_MANIFEST);
+    let currentView = "matrix"; // "matrix" | "graph"
+    let selectedNodeId = null;
+    let hoveredNodeId = null;
+    let searchQuery = "";
+    let showAllGraphEdges = true;
+
+    // -------------------------------------------------------------------------
+    // Utility Functions
+    // -------------------------------------------------------------------------
+    function showToast(msg, type = "info") {
+      const container = document.getElementById("toast-container");
+      const el = document.createElement("div");
+      const color = type === "error"
+        ? "bg-rose-950/95 border-rose-500/50 text-rose-200"
+        : "bg-elevated/95 border-borderline text-slate-200";
+      el.className = `toast-enter px-3.5 py-2 rounded-lg border text-xs font-mono shadow-xl ${color}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = "0";
+        el.style.transition = "opacity 200ms";
+        setTimeout(() => el.remove(), 220);
+      }, 2400);
+    }
+
+    function getNodeMap() {
+      const map = new Map();
+      manifest.nodes.forEach(n => map.set(n.id, n));
+      return map;
+    }
+
+    function getDomainMap() {
+      const map = new Map();
+      manifest.domains.forEach(d => map.set(d.id, d));
+      return map;
+    }
+
+    function getLayerMap() {
+      const map = new Map();
+      manifest.layers.forEach(l => map.set(l.id, l));
+      return map;
+    }
+
+    function getDirectRelationships(nodeId) {
+      const upstream = new Set();
+      const downstream = new Set();
+      if (!nodeId) return { upstream, downstream };
+      for (const edge of manifest.edges) {
+        if (edge.to === nodeId) upstream.add(edge.from);
+        if (edge.from === nodeId) downstream.add(edge.to);
+      }
+      return { upstream, downstream };
+    }
+
+    function matchesSearch(node) {
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        node.label.toLowerCase().includes(q) ||
+        node.id.toLowerCase().includes(q) ||
+        (node.file || "").toLowerCase().includes(q) ||
+        (node.description || "").toLowerCase().includes(q) ||
+        (node.kind || "").toLowerCase().includes(q)
+      );
+    }
+
+    function getActiveFocusId() {
+      return hoveredNodeId || selectedNodeId;
+    }
+
+    function updateStats() {
+      document.getElementById("stats-label").textContent =
+        `${manifest.nodes.length} nodes • ${manifest.edges.length} edges`;
+      const clearBtn = document.getElementById("btn-clear-selection");
+      if (selectedNodeId) clearBtn.classList.remove("hidden");
+      else clearBtn.classList.add("hidden");
+    }
+
+    // -------------------------------------------------------------------------
+    // Matrix View Renderer
+    // -------------------------------------------------------------------------
+    function renderMatrix() {
+      const container = document.getElementById("matrix-view");
+      const domainMap = getDomainMap();
+      const activeId = getActiveFocusId();
+      const { upstream, downstream } = getDirectRelationships(activeId);
+
+      // Build grid template: 1 layer label column + N domain columns
+      const colCount = manifest.domains.length;
+      const gridColsStyle = `grid-template-columns: 185px repeat(${colCount}, minmax(210px, 1fr));`;
+
+      let html = `<div class="rounded-xl border border-borderline bg-surface/80 overflow-hidden shadow-xl min-w-[920px]">`;
+
+      // Header row (Domains)
+      html += `<div class="grid border-b border-borderline bg-elevated/80" style="${gridColsStyle}">`;
+      html += `<div class="px-4 py-3 border-r border-borderline flex items-end">
+        <span class="text-[10px] font-mono uppercase tracking-widest text-slate-500">Layer \\ Domain</span>
+      </div>`;
+
+      for (const domain of manifest.domains) {
+        const accent = ACCENT_STYLES[domain.accent] || ACCENT_STYLES.slate;
+        const count = manifest.nodes.filter(n => n.domain === domain.id).length;
+        html += `
+          <div class="px-3.5 py-3 border-r last:border-r-0 border-borderline flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full ${accent.dot} shrink-0"></span>
+              <span class="text-xs font-semibold text-slate-100 truncate">${escapeHtml(domain.name)}</span>
+            </div>
+            <span class="text-[10px] font-mono text-slate-500 bg-canvas/80 px-1.5 py-0.5 rounded border border-borderline">${count}</span>
+          </div>`;
+      }
+      html += `</div>`;
+
+      // Layer rows
+      for (const layer of manifest.layers) {
+        html += `<div class="grid border-b last:border-b-0 border-borderline" style="${gridColsStyle}">`;
+
+        // Row header (Layer)
+        html += `
+          <div class="px-4 py-4 border-r border-borderline bg-elevated/40 flex flex-col justify-center">
+            <div class="text-xs font-semibold text-slate-200 leading-tight">${escapeHtml(layer.name)}</div>
+            <div class="text-[10px] font-mono text-slate-500 mt-1">${escapeHtml(layer.subtitle || layer.id)}</div>
+          </div>`;
+
+        // Domain cells
+        for (const domain of manifest.domains) {
+          const accent = ACCENT_STYLES[domain.accent] || ACCENT_STYLES.slate;
+          const cellNodes = manifest.nodes.filter(
+            n => n.layer === layer.id && n.domain === domain.id
+          );
+
+          html += `<div class="p-2.5 border-r last:border-r-0 border-borderline/80 bg-canvas/35 flex flex-col gap-2 min-h-[86px]">`;
+
+          if (cellNodes.length === 0) {
+            html += `<div class="flex-1 flex items-center justify-center text-[10px] font-mono text-slate-600/80 border border-dashed border-borderline/60 rounded-lg">—</div>`;
+          } else {
+            for (const node of cellNodes) {
+              const kind = KIND_META[node.kind] || KIND_META.service;
+              const isMatch = matchesSearch(node);
+              const isSelected = node.id === selectedNodeId;
+              const isHovered = node.id === hoveredNodeId;
+              const isUp = upstream.has(node.id);
+              const isDown = downstream.has(node.id);
+
+              let stateClass = "";
+              if (!isMatch) {
+                stateClass = "node-dimmed";
+              } else if (activeId) {
+                if (isSelected || isHovered) stateClass = "node-selected";
+                else if (isUp) stateClass = "node-upstream";
+                else if (isDown) stateClass = "node-downstream";
+                else stateClass = "node-dimmed";
+              }
+
+              html += `
+                <button
+                  type="button"
+                  data-node-id="${escapeHtml(node.id)}"
+                  class="node-chip w-full text-left px-2.5 py-2 rounded-lg border ${accent.chipBg} ${accent.chipBorder} hover:bg-elevated/90 focus:outline-none ${stateClass}"
+                >
+                  <div class="flex items-center justify-between gap-1.5 mb-1">
+                    <span class="inline-flex items-center gap-1.5 min-w-0">
+                      ${kind.icon}
+                      <span class="text-[9px] font-mono uppercase tracking-wider text-slate-400">${kind.label}</span>
+                    </span>
+                    ${isUp ? `<span class="text-[9px] font-mono text-sky-300 font-semibold">↑ CALLER</span>` : ""}
+                    ${isDown ? `<span class="text-[9px] font-mono text-orange-300 font-semibold">↓ CALLEE</span>` : ""}
+                  </div>
+                  <div class="font-mono text-[11px] font-medium text-slate-100 leading-snug break-all">
+                    ${escapeHtml(node.label)}
+                  </div>
+                  <div class="font-mono text-[9.5px] text-slate-500 mt-1 truncate">
+                    ${escapeHtml(node.file)}:${node.line}
+                  </div>
+                </button>`;
+            }
+          }
+
+          html += `</div>`;
+        }
+
+        html += `</div>`;
+      }
+
+      html += `</div>`;
+      container.innerHTML = html;
+
+      // Bind hover & click listeners
+      container.querySelectorAll("[data-node-id]").forEach(btn => {
+        const id = btn.getAttribute("data-node-id");
+        btn.addEventListener("mouseenter", () => {
+          hoveredNodeId = id;
+          applyMatrixHighlights();
+        });
+        btn.addEventListener("mouseleave", () => {
+          hoveredNodeId = null;
+          applyMatrixHighlights();
+        });
+        btn.addEventListener("click", () => {
+          selectNode(id);
+        });
+      });
+    }
+
+    // Fast highlight update without rebuilding DOM on hover
+    function applyMatrixHighlights() {
+      const activeId = getActiveFocusId();
+      const { upstream, downstream } = getDirectRelationships(activeId);
+      const nodeMap = getNodeMap();
+
+      document.querySelectorAll("#matrix-view [data-node-id]").forEach(btn => {
+        const id = btn.getAttribute("data-node-id");
+        const node = nodeMap.get(id);
+        if (!node) return;
+        const isMatch = matchesSearch(node);
+        btn.classList.remove("node-dimmed", "node-selected", "node-upstream", "node-downstream");
+
+        if (!isMatch) {
+          btn.classList.add("node-dimmed");
+        } else if (activeId) {
+          if (id === activeId || id === selectedNodeId) btn.classList.add("node-selected");
+          else if (upstream.has(id)) btn.classList.add("node-upstream");
+          else if (downstream.has(id)) btn.classList.add("node-downstream");
+          else btn.classList.add("node-dimmed");
+        }
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // Call Graph Explorer (Interactive SVG with Left-to-Right Layer Layout)
+    // -------------------------------------------------------------------------
+    function renderGraph() {
+      const wrapper = document.getElementById("graph-svg-wrapper");
+      const activeId = getActiveFocusId();
+      const { upstream, downstream } = getDirectRelationships(activeId);
+      const domainMap = getDomainMap();
+
+      const colWidth = 235;
+      const nodeW = 192;
+      const nodeH = 54;
+      const padX = 36;
+      const padY = 64;
+      const rowGap = 24;
+
+      // Group nodes by layer index
+      const layerGroups = manifest.layers.map(layer =>
+        manifest.nodes.filter(n => n.layer === layer.id)
+      );
+      const maxNodesInLayer = Math.max(1, ...layerGroups.map(g => g.length));
+
+      const svgW = Math.max(960, padX * 2 + manifest.layers.length * colWidth);
+      const svgH = Math.max(460, padY + maxNodesInLayer * (nodeH + rowGap) + 40);
+
+      // Compute node coordinates
+      const posMap = new Map();
+      layerGroups.forEach((group, colIdx) => {
+        const x = padX + colIdx * colWidth;
+        const totalH = group.length * nodeH + Math.max(0, group.length - 1) * rowGap;
+        const startY = padY + ((maxNodesInLayer * (nodeH + rowGap) - rowGap) - totalH) / 2;
+        group.forEach((node, rowIdx) => {
+          posMap.set(node.id, {
+            x,
+            y: startY + rowIdx * (nodeH + rowGap),
+            cx: x + nodeW / 2,
+            cy: startY + rowIdx * (nodeH + rowGap) + nodeH / 2
+          });
+        });
+      });
+
+      let svg = `<svg viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" class="block min-w-[900px] mx-auto select-none">`;
+      svg += `<defs>
+        <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155" />
+        </marker>
+        <marker id="arrow-up" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+        </marker>
+        <marker id="arrow-down" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#fb923c" />
+        </marker>
+      </defs>`;
+
+      // Column headers for layers
+      manifest.layers.forEach((layer, colIdx) => {
+        const x = padX + colIdx * colWidth;
+        svg += `
+          <g>
+            <line x1="${x + nodeW / 2}" y1="36" x2="${x + nodeW / 2}" y2="${svgH - 16}" stroke="#1f2b40" stroke-dasharray="3 4" stroke-width="1" />
+            <text x="${x + nodeW / 2}" y="22" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="600" font-family="Inter, sans-serif">${escapeHtml(layer.name)}</text>
+            <text x="${x + nodeW / 2}" y="35" text-anchor="middle" fill="#475569" font-size="9" font-family="JetBrains Mono, monospace">${escapeHtml(layer.subtitle || layer.id)}</text>
+          </g>`;
+      });
+
+      // Draw edges
+      for (const edge of manifest.edges) {
+        const from = posMap.get(edge.from);
+        const to = posMap.get(edge.to);
+        if (!from || !to) continue;
+
+        const isIncoming = activeId && edge.to === activeId;
+        const isOutgoing = activeId && edge.from === activeId;
+
+        if (activeId && !isIncoming && !isOutgoing && !showAllGraphEdges) continue;
+
+        let x1 = from.x + nodeW;
+        let y1 = from.cy;
+        let x2 = to.x;
+        let y2 = to.cy;
+
+        // Same-column vertical curve vs left-to-right Bezier curve
+        let pathD;
+        if (Math.abs(from.x - to.x) < 10) {
+          const arcX = from.x + nodeW + 32;
+          pathD = `M ${x1} ${y1} C ${arcX} ${y1}, ${arcX} ${y2}, ${x1} ${y2}`;
+        } else {
+          const midDx = Math.max(48, Math.abs(x2 - x1) * 0.5);
+          pathD = `M ${x1} ${y1} C ${x1 + midDx} ${y1}, ${x2 - midDx} ${y2}, ${x2} ${y2}`;
+        }
+
+        let stroke = "#253349";
+        let strokeW = 1.3;
+        let opacity = activeId ? 0.14 : 0.65;
+        let marker = "url(#arrow-muted)";
+        let cls = "";
+
+        if (isIncoming) {
+          stroke = "#38bdf8";
+          strokeW = 2.2;
+          opacity = 1;
+          marker = "url(#arrow-up)";
+          cls = "edge-animated";
+        } else if (isOutgoing) {
+          stroke = "#fb923c";
+          strokeW = 2.2;
+          opacity = 1;
+          marker = "url(#arrow-down)";
+          cls = "edge-animated";
+        }
+
+        svg += `<path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="${strokeW}" stroke-opacity="${opacity}" marker-end="${marker}" class="${cls}" />`;
+      }
+
+      // Draw nodes
+      for (const node of manifest.nodes) {
+        const pos = posMap.get(node.id);
+        if (!pos) continue;
+        const domain = domainMap.get(node.domain);
+        const accent = ACCENT_STYLES[domain?.accent] || ACCENT_STYLES.slate;
+
+        const isMatch = matchesSearch(node);
+        const isFocus = node.id === activeId || node.id === selectedNodeId;
+        const isUp = upstream.has(node.id);
+        const isDown = downstream.has(node.id);
+
+        let stroke = accent.svgStroke;
+        let strokeOpacity = 0.45;
+        let fill = "#0f1623";
+        let opacity = isMatch ? 1 : 0.2;
+
+        if (activeId && isMatch) {
+          if (isFocus) {
+            stroke = "#e2e8f0";
+            strokeOpacity = 1;
+            fill = "#182235";
+          } else if (isUp) {
+            stroke = "#38bdf8";
+            strokeOpacity = 1;
+            fill = "#0c2235";
+          } else if (isDown) {
+            stroke = "#fb923c";
+            strokeOpacity = 1;
+            fill = "#2d1a10";
+          } else {
+            opacity = 0.25;
+          }
+        }
+
+        const shortLabel = node.label.length > 24 ? node.label.slice(0, 23) + "…" : node.label;
+        const shortFile = `${node.file}:${node.line}`;
+        const displayFile = shortFile.length > 29 ? "…" + shortFile.slice(-28) : shortFile;
+
+        svg += `
+          <g class="cursor-pointer" data-graph-node="${escapeHtml(node.id)}" opacity="${opacity}">
+            <rect x="${pos.x}" y="${pos.y}" width="${nodeW}" height="${nodeH}" rx="8" fill="${fill}" stroke="${stroke}" stroke-opacity="${strokeOpacity}" stroke-width="${isFocus || isUp || isDown ? 1.8 : 1.1}" />
+            <circle cx="${pos.x + 12}" cy="${pos.y + 18}" r="3.2" fill="${accent.svgStroke}" />
+            <text x="${pos.x + 21}" y="${pos.y + 21}" fill="#f1f5f9" font-size="10.5" font-weight="600" font-family="JetBrains Mono, monospace">${escapeHtml(shortLabel)}</text>
+            <text x="${pos.x + 12}" y="${pos.y + 39}" fill="#64748b" font-size="9" font-family="JetBrains Mono, monospace">${escapeHtml(displayFile)}</text>
+          </g>`;
+      }
+
+      svg += `</svg>`;
+      wrapper.innerHTML = svg;
+
+      // Bind graph node events
+      wrapper.querySelectorAll("[data-graph-node]").forEach(el => {
+        const id = el.getAttribute("data-graph-node");
+        el.addEventListener("click", () => {
+          selectNode(id);
+        });
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // Inspector Side Panel
+    // -------------------------------------------------------------------------
+    function selectNode(nodeId) {
+      selectedNodeId = nodeId;
+      updateStats();
+      renderInspector();
+      if (currentView === "matrix") applyMatrixHighlights();
+      else renderGraph();
+    }
+
+    function clearSelection() {
+      selectedNodeId = null;
+      hoveredNodeId = null;
+      document.getElementById("inspector-panel").classList.add("hidden");
+      updateStats();
+      if (currentView === "matrix") applyMatrixHighlights();
+      else renderGraph();
+    }
+
+    function renderInspector() {
+      const panel = document.getElementById("inspector-panel");
+      if (!selectedNodeId) {
+        panel.classList.add("hidden");
+        return;
+      }
+
+      const nodeMap = getNodeMap();
+      const node = nodeMap.get(selectedNodeId);
+      if (!node) {
+        panel.classList.add("hidden");
+        return;
+      }
+
+      const domain = getDomainMap().get(node.domain);
+      const layer = getLayerMap().get(node.layer);
+      const accent = ACCENT_STYLES[domain?.accent] || ACCENT_STYLES.slate;
+      const { upstream, downstream } = getDirectRelationships(node.id);
+
+      const domainBadge = document.getElementById("insp-domain-badge");
+      domainBadge.className = `px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border ${accent.headerBg}`;
+      domainBadge.textContent = domain ? domain.name : node.domain;
+
+      document.getElementById("insp-kind-badge").textContent = (node.kind || "component").toUpperCase();
+      document.getElementById("insp-label").textContent = node.label;
+      document.getElementById("insp-id").textContent = node.id;
+      document.getElementById("insp-description").textContent = node.description || "No description provided in manifest.";
+      document.getElementById("insp-layer").textContent = layer ? `${layer.name} (${layer.subtitle || layer.id})` : node.layer;
+      document.getElementById("insp-filepath").textContent = `${node.file}:${node.line}`;
+      document.getElementById("insp-snippet").textContent = node.snippet || `# ${node.file}:${node.line}\n# No sample snippet attached to this node.`;
+
+      // Mock GitHub link behavior
+      const ghLink = document.getElementById("insp-github-link");
+      ghLink.href = `https://github.com/org/backend-service/blob/main/${node.file}#L${node.line}`;
+      ghLink.onclick = (e) => {
+        e.preventDefault();
+        showToast(`Mock GitHub link: ${node.file}#L${node.line}`);
+      };
+
+      // Render Upstream Callers
+      const upList = document.getElementById("insp-upstream-list");
+      document.getElementById("insp-upstream-count").textContent = upstream.size;
+      if (upstream.size === 0) {
+        upList.innerHTML = `<div class="text-[11px] font-mono text-slate-500 px-2.5 py-2 rounded-lg bg-canvas/50 border border-dashed border-borderline">Entrypoint (no upstream callers)</div>`;
+      } else {
+        upList.innerHTML = [...upstream].map(id => {
+          const target = nodeMap.get(id);
+          if (!target) return "";
+          return `
+            <button data-jump-id="${escapeHtml(id)}" class="w-full text-left px-2.5 py-2 rounded-lg bg-sky-500/[0.06] hover:bg-sky-500/15 border border-sky-500/25 hover:border-sky-400/60 transition-colors flex items-center justify-between gap-2">
+              <span class="font-mono text-[11px] text-sky-200 truncate">${escapeHtml(target.label)}</span>
+              <span class="text-[9.5px] font-mono text-slate-500 shrink-0">↑ jump</span>
+            </button>`;
+        }).join("");
+      }
+
+      // Render Downstream Callees
+      const downList = document.getElementById("insp-downstream-list");
+      document.getElementById("insp-downstream-count").textContent = downstream.size;
+      if (downstream.size === 0) {
+        downList.innerHTML = `<div class="text-[11px] font-mono text-slate-500 px-2.5 py-2 rounded-lg bg-canvas/50 border border-dashed border-borderline">Leaf node (no downstream calls)</div>`;
+      } else {
+        downList.innerHTML = [...downstream].map(id => {
+          const target = nodeMap.get(id);
+          if (!target) return "";
+          return `
+            <button data-jump-id="${escapeHtml(id)}" class="w-full text-left px-2.5 py-2 rounded-lg bg-orange-500/[0.06] hover:bg-orange-500/15 border border-orange-500/25 hover:border-orange-400/60 transition-colors flex items-center justify-between gap-2">
+              <span class="font-mono text-[11px] text-orange-200 truncate">${escapeHtml(target.label)}</span>
+              <span class="text-[9.5px] font-mono text-slate-500 shrink-0">↓ jump</span>
+            </button>`;
+        }).join("");
+      }
+
+      // Bind jump buttons
+      panel.querySelectorAll("[data-jump-id]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          selectNode(btn.getAttribute("data-jump-id"));
+        });
+      });
+
+      panel.classList.remove("hidden");
+    }
+
+    // -------------------------------------------------------------------------
+    // View Switching & Full Re-render
+    // -------------------------------------------------------------------------
+    function switchView(view) {
+      currentView = view;
+      const matrixSec = document.getElementById("matrix-view");
+      const graphSec = document.getElementById("graph-view");
+      const btnMatrix = document.getElementById("btn-view-matrix");
+      const btnGraph = document.getElementById("btn-view-graph");
+
+      if (view === "matrix") {
+        matrixSec.classList.remove("hidden");
+        graphSec.classList.add("hidden");
+        btnMatrix.className = "px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 bg-elevated text-slate-100 border border-slate-700/70 shadow-sm";
+        btnGraph.className = "px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent";
+        renderMatrix();
+      } else {
+        matrixSec.classList.add("hidden");
+        graphSec.classList.remove("hidden");
+        btnGraph.className = "px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 bg-elevated text-slate-100 border border-slate-700/70 shadow-sm";
+        btnMatrix.className = "px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent";
+        renderGraph();
+      }
+    }
+
+    function renderAll() {
+      updateStats();
+      if (currentView === "matrix") renderMatrix();
+      else renderGraph();
+      renderInspector();
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // -------------------------------------------------------------------------
+    // Manifest Modal Logic
+    // -------------------------------------------------------------------------
+    function openManifestModal() {
+      document.getElementById("manifest-error").classList.add("hidden");
+      document.getElementById("manifest-textarea").value = JSON.stringify(manifest, null, 2);
+      document.getElementById("manifest-modal").classList.remove("hidden");
+    }
+
+    function closeManifestModal() {
+      document.getElementById("manifest-modal").classList.add("hidden");
+    }
+
+    // -------------------------------------------------------------------------
+    // Event Listeners & Boot
+    // -------------------------------------------------------------------------
+    window.addEventListener("DOMContentLoaded", () => {
+      // View toggles
+      document.getElementById("btn-view-matrix").addEventListener("click", () => switchView("matrix"));
+      document.getElementById("btn-view-graph").addEventListener("click", () => switchView("graph"));
+
+      // Search input
+      const searchInput = document.getElementById("search-input");
+      const clearSearchBtn = document.getElementById("clear-search-btn");
+      searchInput.addEventListener("input", (e) => {
+        searchQuery = e.target.value;
+        clearSearchBtn.classList.toggle("hidden", !searchQuery);
+        if (currentView === "matrix") applyMatrixHighlights();
+        else renderGraph();
+      });
+      clearSearchBtn.addEventListener("click", () => {
+        searchInput.value = "";
+        searchQuery = "";
+        clearSearchBtn.classList.add("hidden");
+        if (currentView === "matrix") applyMatrixHighlights();
+        else renderGraph();
+      });
+
+      // Inspector & trace controls
+      document.getElementById("btn-close-inspector").addEventListener("click", clearSelection);
+      document.getElementById("btn-clear-selection").addEventListener("click", clearSelection);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          if (!document.getElementById("manifest-modal").classList.contains("hidden")) {
+            closeManifestModal();
+          } else {
+            clearSelection();
+          }
+        }
+      });
+
+      // Toggle sample code snippet
+      document.getElementById("btn-toggle-snippet").addEventListener("click", () => {
+        const container = document.getElementById("snippet-container");
+        const chevron = document.getElementById("snippet-chevron");
+        const isHidden = container.classList.toggle("hidden");
+        chevron.style.transform = isHidden ? "rotate(0deg)" : "rotate(180deg)";
+      });
+
+      // Copy file path (iframe-safe fallback)
+      document.getElementById("btn-copy-path").addEventListener("click", () => {
+        const text = document.getElementById("insp-filepath").textContent;
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+        showToast(`Copied: ${text}`);
+      });
+
+      // Toggle unrelated graph edges
+      document.getElementById("toggle-all-edges").addEventListener("change", (e) => {
+        showAllGraphEdges = e.target.checked;
+        renderGraph();
+      });
+
+      // Manifest modal controls
+      document.getElementById("btn-open-manifest").addEventListener("click", openManifestModal);
+      document.getElementById("btn-close-modal").addEventListener("click", closeManifestModal);
+      document.getElementById("btn-cancel-manifest").addEventListener("click", closeManifestModal);
+
+      document.getElementById("btn-reset-manifest").addEventListener("click", () => {
+        document.getElementById("manifest-textarea").value = JSON.stringify(DEFAULT_MANIFEST, null, 2);
+        document.getElementById("manifest-error").classList.add("hidden");
+      });
+
+      document.getElementById("btn-apply-manifest").addEventListener("click", () => {
+        const errBox = document.getElementById("manifest-error");
+        try {
+          const parsed = JSON.parse(document.getElementById("manifest-textarea").value);
+          if (!Array.isArray(parsed.layers) || !Array.isArray(parsed.domains) || !Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges)) {
+            throw new Error("Manifest must include arrays: layers, domains, nodes, and edges.");
+          }
+          manifest = parsed;
+          if (selectedNodeId && !parsed.nodes.some(n => n.id === selectedNodeId)) {
+            selectedNodeId = null;
+          }
+          closeManifestModal();
+          renderAll();
+          showToast("Manifest updated and map re-rendered.");
+        } catch (err) {
+          errBox.textContent = `Invalid JSON Manifest: ${err.message}`;
+          errBox.classList.remove("hidden");
+        }
+      });
+
+      // Initial render
+      renderAll();
+    });
+  </script>
+</body>
+</html>
